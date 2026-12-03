@@ -1,4 +1,4 @@
-# KSC Adapter
+# KSC Adapter (Тестировалось на KSCL 17.0.0.3992)
 
 REST API-фасад и веб-консоль поверх **Kaspersky Security Center OpenAPI (KLOAPI)**.
 
