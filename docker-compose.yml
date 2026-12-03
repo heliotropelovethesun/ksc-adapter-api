@@ -1,0 +1,28 @@
+services:
+  ksc-adapter:
+    build: .
+    image: ksc-adapter:1.0.0
+    container_name: ksc-adapter
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      # Secrets should come from a secret manager in production, not env_file.
+      # Uncomment and set these directly for a single-host demo:
+      # API_KEY: change-me-please
+      # KSC_HOST: ksc.example.com
+      # KSC_USER: klakoapi_test
+      # KSC_PASSWORD: test1234!
+      JSON_LOGS: "true"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+
+###Работает ли в докере? Я не знаю

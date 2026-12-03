@@ -1,0 +1,786 @@
+openapi: 3.0.3
+info:
+  title: KSC Adapter API
+  version: 1.0.0
+  description: |
+    REST facade over Kaspersky Security Center OpenAPI (KLOAPI).
+    Inventory, events/incidents, tasks, management and reports.
+    Authoritative machine-readable spec: /openapi.json (served by the app).
+servers:
+  - url: http://127.0.0.1:8000/api/v1
+    description: Local
+tags:
+  - name: health
+  - name: inventory
+  - name: events
+  - name: tasks
+  - name: management
+  - name: reports
+security:
+  - ApiKeyAuth: []
+paths:
+  /healthz:
+    get:
+      tags: [health]
+      security: []
+      summary: Liveness probe
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HealthStatus" }
+  /readyz:
+    get:
+      tags: [health]
+      security: []
+      summary: Readiness probe (pings KSC Session.Ping)
+      responses:
+        "200":
+          description: Ready
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HealthStatus" }
+        "503":
+          description: Vendor unavailable
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /metrics:
+    get:
+      tags: [health]
+      security: []
+      summary: Prometheus metrics
+      responses:
+        "200":
+          description: Prometheus text format
+          content:
+            text/plain:
+              schema: { type: string }
+
+  /inventory/groups:
+    get:
+      tags: [inventory]
+      summary: List administration groups
+      parameters:
+        - name: filter
+          in: query
+          schema: { type: string, default: "" }
+        - name: fields
+          in: query
+          schema: { type: string }
+          description: Comma-separated KSC group attributes
+      responses:
+        "200":
+          description: Groups
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Page" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [inventory]
+      summary: Create a group (idempotent)
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ResourceId" }
+        default: { $ref: "#/components/responses/Error" }
+  /inventory/groups/{group_id}:
+    parameters:
+      - name: group_id
+        in: path
+        required: true
+        schema: { type: integer }
+    get:
+      tags: [inventory]
+      summary: Get a group
+      responses:
+        "200":
+          description: Group
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        default: { $ref: "#/components/responses/Error" }
+    patch:
+      tags: [inventory]
+      summary: Update a group (idempotent)
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "200": { description: OK }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [inventory]
+      summary: Delete a group (idempotent; returns action GUID)
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - name: flags
+          in: query
+          schema: { type: integer, default: 1 }
+      responses:
+        "200":
+          description: Accepted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ActionAccepted" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /inventory/hosts:
+    get:
+      tags: [inventory]
+      summary: List hosts
+      parameters:
+        - name: filter
+          in: query
+          schema: { type: string, default: "" }
+        - name: fields
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Hosts
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Page" }
+        default: { $ref: "#/components/responses/Error" }
+  /inventory/hosts/move:
+    post:
+      tags: [inventory]
+      summary: Move hosts to a group (idempotent)
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [group_id, host_names]
+              properties:
+                group_id: { type: integer }
+                host_names:
+                  type: array
+                  items: { type: string }
+      responses:
+        "200": { description: OK }
+        default: { $ref: "#/components/responses/Error" }
+  /inventory/hosts/{host_name}:
+    parameters:
+      - name: host_name
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [inventory]
+      summary: Get a host
+      parameters:
+        - name: fields
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Host
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        default: { $ref: "#/components/responses/Error" }
+    patch:
+      tags: [inventory]
+      summary: Update a host (idempotent)
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "200": { description: OK }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [inventory]
+      summary: Delete a host (idempotent)
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ]
+      responses:
+        "200": { description: OK }
+        default: { $ref: "#/components/responses/Error" }
+  /inventory/hosts/{host_name}/products:
+    get:
+      tags: [inventory]
+      summary: List products installed on a host
+      parameters:
+        - name: host_name
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Products
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { type: object, additionalProperties: true }
+        default: { $ref: "#/components/responses/Error" }
+  /inventory/software:
+    get:
+      tags: [inventory]
+      summary: Software inventory (view v_akpub_application)
+      parameters:
+        - name: filter
+          in: query
+          schema: { type: string, default: "" }
+      responses:
+        "200":
+          description: Software items
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Page" }
+        default: { $ref: "#/components/responses/Error" }
+  /inventory/hardware:
+    get:
+      tags: [inventory]
+      summary: Hardware inventory (view v_akpub_hwinv)
+      parameters:
+        - name: filter
+          in: query
+          schema: { type: string, default: "" }
+      responses:
+        "200":
+          description: Hardware items
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Page" }
+        default: { $ref: "#/components/responses/Error" }
+  /inventory/product-states:
+    get:
+      tags: [inventory]
+      summary: AV product states (view v_akpub_hst_prdstate)
+      parameters:
+        - name: filter
+          in: query
+          schema: { type: string, default: "" }
+      responses:
+        "200":
+          description: Product states
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Page" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /events:
+    get:
+      tags: [events]
+      summary: Security events (view v_akpub_ev_event)
+      parameters:
+        - name: filter
+          in: query
+          schema: { type: string, default: "" }
+        - name: fields
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Events
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Page" }
+        default: { $ref: "#/components/responses/Error" }
+  /incidents:
+    get:
+      tags: [events]
+      summary: List host incidents
+      parameters:
+        - name: filter
+          in: query
+          schema: { type: string, default: "" }
+        - name: fields
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Incidents
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Page" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [events]
+      summary: Create an incident (idempotent)
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ResourceId" }
+        default: { $ref: "#/components/responses/Error" }
+  /incidents/{incident_id}:
+    parameters:
+      - name: incident_id
+        in: path
+        required: true
+        schema: { type: integer }
+    patch:
+      tags: [events]
+      summary: Update an incident (idempotent)
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "200": { description: OK }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [events]
+      summary: Delete an incident (idempotent)
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ]
+      responses:
+        "200": { description: OK }
+        default: { $ref: "#/components/responses/Error" }
+
+  /tasks:
+    get:
+      tags: [tasks]
+      summary: List tasks
+      parameters:
+        - name: group_id
+          in: query
+          schema: { type: integer, default: -1 }
+        - name: include_supergroups
+          in: query
+          schema: { type: boolean, default: true }
+      responses:
+        "200":
+          description: Tasks
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Page" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [tasks]
+      summary: Create a task (idempotent)
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ResourceId" }
+        default: { $ref: "#/components/responses/Error" }
+  /tasks/{task_id}:
+    parameters:
+      - name: task_id
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [tasks]
+      summary: Get a task
+      responses:
+        "200":
+          description: Task
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        default: { $ref: "#/components/responses/Error" }
+    patch:
+      tags: [tasks]
+      summary: Update a task (idempotent)
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "200": { description: OK }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [tasks]
+      summary: Delete a task (idempotent)
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ]
+      responses:
+        "200": { description: OK }
+        default: { $ref: "#/components/responses/Error" }
+  /tasks/{task_id}/run:
+    post:
+      tags: [tasks]
+      summary: Run a task (idempotent)
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200": { description: OK }
+        default: { $ref: "#/components/responses/Error" }
+  /tasks/{task_id}/suspend:
+    post:
+      tags: [tasks]
+      summary: Suspend a task (idempotent)
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200": { description: OK }
+        default: { $ref: "#/components/responses/Error" }
+  /tasks/{task_id}/resume:
+    post:
+      tags: [tasks]
+      summary: Resume a task (idempotent)
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200": { description: OK }
+        default: { $ref: "#/components/responses/Error" }
+  /tasks/{task_id}/cancel:
+    post:
+      tags: [tasks]
+      summary: Cancel a task (idempotent)
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200": { description: OK }
+        default: { $ref: "#/components/responses/Error" }
+  /tasks/{task_id}/statistics:
+    get:
+      tags: [tasks]
+      summary: Task statistics
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Statistics
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        default: { $ref: "#/components/responses/Error" }
+  /tasks/{task_id}/history:
+    get:
+      tags: [tasks]
+      summary: Task history (state-change events)
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: fields
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: History items
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Page" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /management/tags/hosts/{host_id}:
+    get:
+      tags: [management]
+      summary: Tags of a host
+      parameters:
+        - name: host_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Tags
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { type: object, additionalProperties: true }
+        default: { $ref: "#/components/responses/Error" }
+  /management/tag-rules:
+    get:
+      tags: [management]
+      summary: Tag rules
+      responses:
+        "200":
+          description: Rules
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { type: object, additionalProperties: true }
+        default: { $ref: "#/components/responses/Error" }
+  /management/licenses:
+    get:
+      tags: [management]
+      summary: License keys
+      responses:
+        "200":
+          description: Licenses
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Page" }
+        default: { $ref: "#/components/responses/Error" }
+  /management/policies:
+    get:
+      tags: [management]
+      summary: Policies of a group
+      parameters:
+        - name: group_id
+          in: query
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Policies
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { type: object, additionalProperties: true }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [management]
+      summary: Create a policy (idempotent)
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ResourceId" }
+        default: { $ref: "#/components/responses/Error" }
+  /management/policies/{policy_id}:
+    parameters:
+      - name: policy_id
+        in: path
+        required: true
+        schema: { type: integer }
+    get:
+      tags: [management]
+      summary: Get a policy
+      responses:
+        "200":
+          description: Policy
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        default: { $ref: "#/components/responses/Error" }
+    patch:
+      tags: [management]
+      summary: Update a policy (idempotent)
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "200": { description: OK }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [management]
+      summary: Delete a policy (idempotent)
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ]
+      responses:
+        "200": { description: OK }
+        default: { $ref: "#/components/responses/Error" }
+
+  /reports:
+    get:
+      tags: [reports]
+      summary: List report templates
+      responses:
+        "200":
+          description: Reports
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { type: object, additionalProperties: true }
+        default: { $ref: "#/components/responses/Error" }
+  /reports/{report_id}:
+    get:
+      tags: [reports]
+      summary: Get a report template
+      parameters:
+        - name: report_id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Report
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        default: { $ref: "#/components/responses/Error" }
+  /reports/{report_id}/generate:
+    post:
+      tags: [reports]
+      summary: Start async report generation (idempotent)
+      parameters:
+        - name: report_id
+          in: path
+          required: true
+          schema: { type: integer }
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                options:
+                  type: object
+                  additionalProperties: true
+      responses:
+        "202":
+          description: Accepted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ActionAccepted" }
+        default: { $ref: "#/components/responses/Error" }
+  /reports/jobs/{request_id}:
+    parameters:
+      - name: request_id
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [reports]
+      summary: Poll report-generation job status
+      responses:
+        "200":
+          description: Status
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReportJobStatus" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [reports]
+      summary: Cancel a report-generation job (idempotent)
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ]
+      responses:
+        "200": { description: OK }
+        default: { $ref: "#/components/responses/Error" }
+  /reports/jobs/{request_id}/wait:
+    post:
+      tags: [reports]
+      summary: Block until report-generation finishes
+      parameters:
+        - name: request_id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: timeout
+          in: query
+          schema: { type: number, default: 600 }
+      responses:
+        "200":
+          description: Final status
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReportJobStatus" }
+        default: { $ref: "#/components/responses/Error" }
+
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: static API key
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema: { type: string }
+      description: Client-supplied key for exactly-once mutation semantics.
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+  schemas:
+    Error:
+      type: object
+      properties:
+        code: { type: string }
+        message: { type: string }
+        details: { type: object, additionalProperties: true }
+        request_id: { type: string }
+    ErrorResponse:
+      type: object
+      properties:
+        error: { $ref: "#/components/schemas/Error" }
+    HealthStatus:
+      type: object
+      properties:
+        status: { type: string }
+        version: { type: string }
+    ResourceId:
+      type: object
+      properties:
+        id: {}
+    ActionAccepted:
+      type: object
+      properties:
+        action_guid: { type: string }
+        request_id: { type: string }
+    ReportJobStatus:
+      type: object
+      properties:
+        finalized: { type: boolean }
+        succeeded: { type: boolean }
+        state_code: { type: integer }
+        state_data: { type: object, additionalProperties: true }
+    Page:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { type: object, additionalProperties: true }
+        total: { type: integer }
