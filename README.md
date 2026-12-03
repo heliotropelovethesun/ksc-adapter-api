@@ -37,6 +37,7 @@ REST API-фасад и веб-консоль поверх **Kaspersky Security C
 
 ## Быстрый старт
 
+Распаковать zip ksc-adapter в эту же папку с остальными файлами
 ```bash
 # 1. Установить
 pip install -e .
